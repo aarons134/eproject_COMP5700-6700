@@ -1,0 +1,21 @@
+name: tests
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      # The tests use a fake LLM and a fake Hadolint runner, so torch and
+      # transformers are not needed here.
+      - name: Install test dependencies
+        run: pip install pytest==9.2.0 PyYAML==6.0.4 pypdf==7.2.0 pandas==3.1.2
+      - name: Run all tests (Task 1, 2, 3 and the pipeline)
+        run: python -m pytest -v

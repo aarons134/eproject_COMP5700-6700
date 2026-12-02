@@ -1,0 +1,38 @@
+name: build-binary
+
+on:
+  workflow_dispatch:
+  push:
+    tags: ["v*"]
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      # torch/transformers are NOT bundled: the binary runs llm_worker.py with the
+      # Python of the TA's activated virtual environment, which has them installed.
+      - name: Install build dependencies
+        run: pip install pyinstaller PyYAML==6.0.4 pypdf==7.2.0 pandas==3.1.2 pytest==9.2.0
+      - name: Run tests
+        run: python -m pytest -q
+      - name: Build binary
+        shell: bash
+        run: |
+          SEP=":"; if [ "$RUNNER_OS" = "Windows" ]; then SEP=";"; fi
+          pyinstaller --onefile --name comp5700-project --paths src --exclude-module pkg_resources \
+            --add-data "llm_worker.py${SEP}." main.py
+      - name: Smoke test
+        shell: bash
+        run: ./dist/comp5700-project --help
+      - uses: actions/upload-artifact@v4
+        with:
+          name: comp5700-project-${{ runner.os }}
+          path: dist/*
