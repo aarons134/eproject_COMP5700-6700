@@ -15,6 +15,7 @@ import os
 import shutil
 import subprocess
 import sys
+import tempfile
 
 HERE = os.path.dirname(os.path.abspath(sys.executable if getattr(sys, "frozen", False) else __file__))
 sys.path.insert(0, os.path.join(HERE, "src"))
@@ -60,9 +61,16 @@ def make_worker_generate_fn(python=None, worker=None, env=None):
         if not exe:
             raise RuntimeError("no Python found: activate the virtual environment that has "
                                "transformers and torch installed, then run again")
-        script = worker or os.path.join(getattr(sys, "_MEIPASS", HERE), "llm_worker.py")
+        source = worker or os.path.join(getattr(sys, "_MEIPASS", HERE), "llm_worker.py")
+        # Run a copy from a clean folder, in isolated mode (-I). Otherwise Python puts
+        # the script's folder first on its import path, and inside the binary that folder
+        # holds the binary's own (differently versioned) Python modules, which break
+        # torch in the venv.
+        clean_dir = tempfile.mkdtemp(prefix="comp5700-worker-")
+        script = os.path.join(clean_dir, "llm_worker.py")
+        shutil.copyfile(source, script)
         print(f"[main] starting LLM helper with {exe}", flush=True)
-        state["proc"] = subprocess.Popen([exe, script], stdin=subprocess.PIPE,
+        state["proc"] = subprocess.Popen([exe, "-I", script], stdin=subprocess.PIPE,
                                          stdout=subprocess.PIPE, text=True, bufsize=1,
                                          env={**os.environ, **(env or {})})
 

@@ -63,3 +63,15 @@ def test_worker_generate_fn_round_trip():
 def test_worker_is_not_started_until_needed():
     gen = main.make_worker_generate_fn("/definitely/not/python", "nope.py")
     assert callable(gen)  # creating it must not start anything or raise
+
+
+def test_worker_ignores_modules_next_to_the_original_script(tmp_path):
+    import shutil
+    folder = tmp_path / "bundle"
+    folder.mkdir()
+    shutil.copyfile(os.path.join(os.path.dirname(__file__), "..", "llm_worker.py"),
+                    folder / "llm_worker.py")
+    (folder / "json.py").write_text("raise ImportError('wrong json: bundle folder leaked')\n")
+    gen = main.make_worker_generate_fn(sys.executable, str(folder / "llm_worker.py"),
+                                       {"COMP5700_FAKE_LLM": "1"})
+    assert gen("prompt") == "KDE: fake element"
