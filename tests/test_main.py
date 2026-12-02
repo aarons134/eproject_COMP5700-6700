@@ -51,3 +51,15 @@ def test_pipeline_end_to_end_with_fake_llm_and_hadolint(tmp_path):
     assert open(diff["rules"]).read().split() == ["DL3020"]
     assert open(diff["csv"]).read().splitlines() == [
         "FilePath,DefaultSeverity,RULEID,COUNT", "1.Dockerfile,error,DL3020,1"]
+
+
+def test_worker_generate_fn_round_trip():
+    worker = os.path.join(os.path.dirname(__file__), "..", "llm_worker.py")
+    gen = main.make_worker_generate_fn(sys.executable, worker, {"COMP5700_FAKE_LLM": "1"})
+    assert gen("any prompt\nwith two lines") == "KDE: fake element"
+    assert gen("second prompt") == "KDE: fake element"
+
+
+def test_worker_is_not_started_until_needed():
+    gen = main.make_worker_generate_fn("/definitely/not/python", "nope.py")
+    assert callable(gen)  # creating it must not start anything or raise
