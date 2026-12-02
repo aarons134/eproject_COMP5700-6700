@@ -28,31 +28,48 @@ DEFAULT_MAX_FILES = 2000  # the full dataset has ~400k Dockerfiles (~14 h); 0 = 
 
 
 def _venv_python():
-    """Python of the active virtual environment (falls back to python3/python on PATH)."""
+    """Python of the active virtual environment.
+
+    Order: $VIRTUAL_ENV, then `python`, then `python3` on PATH. The Windows Store
+    stub (a WindowsApps path) is skipped: it is not a real interpreter.
+    """
     venv = os.environ.get("VIRTUAL_ENV")
     if venv:
-        for rel in (("bin", "python"), ("Scripts", "python.exe")):
+        for rel in (("Scripts", "python.exe"), ("bin", "python"), ("bin", "python3")):
             cand = os.path.join(venv, *rel)
             if os.path.isfile(cand):
                 return cand
-    return shutil.which("python3") or shutil.which("python")
+    for name in ("python", "python3"):
+        found = shutil.which(name)
+        if found and "windowsapps" not in found.lower():
+            return found
+    return None
 
 
 def make_worker_generate_fn(python=None, worker=None, env=None):
     """generate_fn that asks llm_worker.py (run by the venv's Python) for each answer.
 
     Used by the PyInstaller binary, which does not bundle torch/transformers.
+    The helper process starts on the first call, so runs that need no LLM call
+    (everything cached) never load the model.
     """
-    python = python or _venv_python()
-    if not python:
-        raise RuntimeError("no Python found: activate the virtual environment that has "
-                           "transformers and torch installed")
-    worker = worker or os.path.join(getattr(sys, "_MEIPASS", HERE), "llm_worker.py")
-    proc = subprocess.Popen([python, worker], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                            text=True, bufsize=1,
-                            env={**os.environ, **(env or {})})
+    state = {"proc": None}
+
+    def start():
+        exe = python or _venv_python()
+        if not exe:
+            raise RuntimeError("no Python found: activate the virtual environment that has "
+                               "transformers and torch installed, then run again")
+        script = worker or os.path.join(getattr(sys, "_MEIPASS", HERE), "llm_worker.py")
+        print(f"[main] starting LLM helper with {exe}", flush=True)
+        state["proc"] = subprocess.Popen([exe, script], stdin=subprocess.PIPE,
+                                         stdout=subprocess.PIPE, text=True, bufsize=1,
+                                         env={**os.environ, **(env or {})})
 
     def generate(prompt: str) -> str:
+        if state["proc"] is None:
+            start()
+        proc = state["proc"]
         proc.stdin.write(json.dumps({"prompt": prompt}) + "\n")
         proc.stdin.flush()
         line = proc.stdout.readline()
